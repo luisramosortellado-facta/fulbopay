@@ -1,0 +1,10 @@
+<svg width="1200" height="420" viewBox="0 0 1200 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <title>FulboPay - Pagá la cancha sin vueltas.</title>
+  <rect width="1200" height="420" fill="transparent"/>
+  <g transform="translate(56 56)">
+    <text x="0" y="168" fill="#003c2f" font-family="Inter, Arial Black, Arial, sans-serif" font-size="164" font-weight="900" letter-spacing="-8">Fulbo</text>
+    <text x="472" y="168" fill="#5bc800" font-family="Inter, Arial Black, Arial, sans-serif" font-size="164" font-weight="900" letter-spacing="-8">Pay</text>
+    <text x="5" y="258" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="46" font-weight="800">Pagá la cancha sin vueltas.</text>
+  </g>
+  <image href="../fulbopay-football.png" x="920" y="69" width="190" height="190" preserveAspectRatio="xMidYMid meet"/>
+</svg>

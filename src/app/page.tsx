@@ -1,17 +1,20 @@
 "use client";
 
 import Image from "next/image";
+import { track } from "@vercel/analytics";
 import {
   Banknote,
   Building2,
   Check,
-  ChevronUp,
+  ChevronDown,
   Clock3,
   CreditCard,
+  Download,
   Edit3,
-  Menu,
+  MessageCircle,
   PieChart,
   Plus,
+  Send,
   Settings,
   Share2,
   Trash2,
@@ -51,7 +54,14 @@ type Participant = {
 
 type PlayerForm = Omit<Participant, "id">;
 
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+};
+
 const STORAGE_KEY = "fulbopay.v1";
+const ANALYTICS_ID_KEY = "fulbopay.analytics.id";
+const SUGGESTIONS_WHATSAPP_NUMBER = "595983647243";
 
 const emptyConfig: MatchConfig = {
   matchName: "",
@@ -71,6 +81,30 @@ const emptyPlayerForm: PlayerForm = {
   amountPaid: 0,
 };
 
+const BANK_OPTIONS = [
+  { name: "Itaú", shortName: "IT", badgeClass: "bg-orange-500 text-white" },
+  { name: "Banco Familiar", shortName: "BF", badgeClass: "bg-sky-600 text-white" },
+  { name: "Banco Continental", shortName: "BC", badgeClass: "bg-red-600 text-white" },
+  { name: "Banco Atlas", shortName: "BA", badgeClass: "bg-blue-700 text-white" },
+  { name: "Sudameris", shortName: "SU", badgeClass: "bg-emerald-700 text-white" },
+  { name: "Ueno", shortName: "UE", badgeClass: "bg-lime-400 text-emerald-950" },
+  { name: "Basa", shortName: "BS", badgeClass: "bg-indigo-700 text-white" },
+  { name: "BNF", shortName: "BN", badgeClass: "bg-emerald-900 text-white" },
+  { name: "Banco GNB", shortName: "GN", badgeClass: "bg-rose-700 text-white" },
+  { name: "Otro", shortName: "OT", badgeClass: "bg-slate-700 text-white" },
+] as const;
+
+const whatsappEmoji = {
+  ball: "\u26BD",
+  money: "\uD83D\uDCB8",
+  person: "\uD83D\uDC64",
+  bank: "\uD83C\uDFE6",
+  key: "\uD83D\uDD11",
+  phone: "\uD83D\uDCF1",
+  raisedHands: "\uD83D\uDE4C",
+  beers: "\uD83C\uDF7B",
+};
+
 const moneyFormatter = new Intl.NumberFormat("es-PY", {
   style: "currency",
   currency: "PYG",
@@ -86,12 +120,127 @@ function normalizeNumber(value: string) {
   return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
 }
 
+function normalizeGsInput(value: string) {
+  const digits = value.replace(/\D/g, "");
+  const parsed = Number(digits);
+
+  return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+}
+
+function formatGsInput(value: number) {
+  if (!value) return "";
+
+  return new Intl.NumberFormat("es-PY", {
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
 function initials(player: Participant) {
   return `${player.firstName[0] ?? ""}${player.lastName[0] ?? ""}`.toUpperCase();
 }
 
+function fullName(player: Participant) {
+  return `${player.firstName} ${player.lastName}`.trim();
+}
+
+function splitFullName(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const [firstName = "", ...lastNameParts] = parts;
+
+  return {
+    firstName,
+    lastName: lastNameParts.join(" "),
+  };
+}
+
 function plural(value: number, singular: string, pluralText: string) {
   return value === 1 ? singular : pluralText;
+}
+
+function isRunningStandalone() {
+  if (typeof window === "undefined") return false;
+
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    ("standalone" in navigator &&
+      (navigator as Navigator & { standalone?: boolean }).standalone === true)
+  );
+}
+
+function isIosBrowser() {
+  if (typeof window === "undefined") return false;
+
+  return /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+}
+
+function getPwaPlatform() {
+  if (typeof window === "undefined") return "unknown";
+  if (isIosBrowser()) return "ios";
+  if (/android/i.test(window.navigator.userAgent)) return "android";
+
+  return "desktop";
+}
+
+function getAnonymousAnalyticsId() {
+  if (typeof window === "undefined") return "server";
+
+  const existing = window.localStorage.getItem(ANALYTICS_ID_KEY);
+
+  if (existing) return existing;
+
+  const id = crypto.randomUUID();
+  window.localStorage.setItem(ANALYTICS_ID_KEY, id);
+
+  return id;
+}
+
+function trackFulboEvent(
+  type: string,
+  properties?: Record<string, string | number | boolean>,
+) {
+  if (typeof window === "undefined") return;
+
+  const payload = JSON.stringify({
+    type,
+    sessionId: getAnonymousAnalyticsId(),
+    path: window.location.pathname,
+    properties,
+  });
+
+  if (navigator.sendBeacon) {
+    const sent = navigator.sendBeacon(
+      "/api/events",
+      new Blob([payload], { type: "application/json" }),
+    );
+
+    if (sent) return;
+  }
+
+  fetch("/api/events", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: payload,
+    keepalive: true,
+  }).catch(() => undefined);
+}
+
+function trackInteraction(
+  eventName: string,
+  properties?: Record<string, string | number | boolean>,
+) {
+  track(eventName, properties);
+  trackFulboEvent(eventName, properties);
+}
+
+function trackOncePerSession(eventName: string, properties?: Record<string, string | number | boolean>) {
+  if (typeof window === "undefined") return;
+
+  const storageKey = `fulbopay.analytics.${eventName}`;
+
+  if (window.sessionStorage.getItem(storageKey)) return;
+
+  trackInteraction(eventName, properties);
+  window.sessionStorage.setItem(storageKey, "1");
 }
 
 export default function Home() {
@@ -100,7 +249,61 @@ export default function Home() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [playerForm, setPlayerForm] = useState<PlayerForm>(emptyPlayerForm);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [showActionsMenu, setShowActionsMenu] = useState(false);
+  const [shareWarning, setShareWarning] = useState<string | null>(null);
+  const [setupWarning, setSetupWarning] = useState<string | null>(null);
+  const [paymentMode, setPaymentMode] = useState(false);
+  const [installPrompt, setInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandaloneApp, setIsStandaloneApp] = useState(isRunningStandalone);
+  const [showIosInstallHint, setShowIosInstallHint] = useState(
+    () => isIosBrowser() && !isRunningStandalone(),
+  );
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+
+    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    trackOncePerSession("app_open", {
+      platform: getPwaPlatform(),
+      standalone: isRunningStandalone(),
+    });
+  }, []);
+
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as BeforeInstallPromptEvent);
+      setShowIosInstallHint(false);
+    };
+
+    const handleAppInstalled = () => {
+      trackInteraction("pwa_install_success", {
+        platform: getPwaPlatform(),
+      });
+      setInstallPrompt(null);
+      setShowIosInstallHint(false);
+      setIsStandaloneApp(true);
+    };
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isStandaloneApp) return;
+
+    trackOncePerSession("pwa_standalone_open", {
+      platform: getPwaPlatform(),
+    });
+  }, [isStandaloneApp]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -111,10 +314,12 @@ export default function Home() {
           const parsed = JSON.parse(saved) as {
             config?: MatchConfig;
             participants?: Participant[];
+            paymentMode?: boolean;
           };
 
           setConfig({ ...emptyConfig, ...parsed.config });
           setParticipants(parsed.participants ?? []);
+          setPaymentMode(parsed.paymentMode ?? false);
         } catch {
           window.localStorage.removeItem(STORAGE_KEY);
         }
@@ -131,9 +336,9 @@ export default function Home() {
 
     window.localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ config, participants }),
+      JSON.stringify({ config, participants, paymentMode }),
     );
-  }, [config, hasHydrated, participants]);
+  }, [config, hasHydrated, participants, paymentMode]);
 
   const totals = useMemo(() => {
     const totalCourt = config.hourlyCost * config.hours;
@@ -164,12 +369,43 @@ export default function Home() {
     participants.length > 0 && totals.totalCourt > 0
       ? Math.ceil(totals.totalCourt / Math.max(participants.length, 1))
       : totals.pendingBalance;
+  const missingSetupFields = useMemo(() => {
+    const missing = [];
+
+    if (!config.matchName.trim()) missing.push("nombre del partido");
+    if (config.hourlyCost <= 0) missing.push("costo por hora");
+    if (config.hours <= 0) missing.push("horas");
+    if (!config.collectorName.trim()) missing.push("quién cobra");
+    if (!config.accountNumber.trim()) missing.push("alias/cuenta");
+    if (!config.accountPhone.trim()) missing.push("celular");
+    if (!config.bankName.trim() || config.bankName === "Otro") {
+      missing.push("banco o billetera");
+    }
+
+    return missing;
+  }, [config]);
+  const isConfigComplete = missingSetupFields.length === 0;
+  const isMatchReady = paymentMode && isConfigComplete;
+  const selectedKnownBank = BANK_OPTIONS.some(
+    (bank) => bank.name !== "Otro" && bank.name === config.bankName,
+  );
+  const isCustomBank =
+    config.bankName === "Otro" ||
+    (config.bankName.trim() !== "" && !selectedKnownBank);
+  const fulboPayShareUrl = `https://wa.me/?text=${encodeURIComponent(
+    "Organizá el pago de la cancha con FulboPay: https://www.fulbopay.com",
+  )}`;
+  const suggestionUrl = `https://wa.me/${SUGGESTIONS_WHATSAPP_NUMBER}?text=${encodeURIComponent(
+    "Hola, tengo una sugerencia para FulboPay:\n\n",
+  )}`;
+  const shouldShowInstallCta = !isStandaloneApp;
 
   function updateConfig<K extends keyof MatchConfig>(
     key: K,
     value: MatchConfig[K],
   ) {
     setConfig((current) => ({ ...current, [key]: value }));
+    setSetupWarning(null);
   }
 
   function resetPlayerForm() {
@@ -180,9 +416,10 @@ export default function Home() {
   function submitParticipant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const firstName = playerForm.firstName.trim();
-    const lastName = playerForm.lastName.trim();
-    if (!firstName || !lastName) return;
+    const fullPlayerName = playerForm.firstName.trim();
+    if (!fullPlayerName) return;
+
+    const { firstName, lastName } = splitFullName(fullPlayerName);
 
     const payload: PlayerForm = {
       ...playerForm,
@@ -198,11 +435,22 @@ export default function Home() {
           player.id === editingId ? { ...player, ...payload } : player,
         ),
       );
+      trackInteraction("edit_payment", {
+        amount: payload.amountPaid,
+        paymentMethod: payload.paymentMethod,
+      });
     } else {
       setParticipants((current) => [
         { id: crypto.randomUUID(), ...payload },
         ...current,
       ]);
+      trackInteraction("register_payment", {
+        amount: payload.amountPaid,
+        paymentMethod: payload.paymentMethod,
+        players: participants.length + 1,
+        totalCourt: totals.totalCourt,
+        totalCollected: totals.totalCollected + payload.amountPaid,
+      });
     }
 
     resetPlayerForm();
@@ -210,8 +458,8 @@ export default function Home() {
 
   function editParticipant(player: Participant) {
     setPlayerForm({
-      firstName: player.firstName,
-      lastName: player.lastName,
+      firstName: fullName(player),
+      lastName: "",
       status: player.status,
       paymentMethod: player.paymentMethod,
       amountPaid: player.amountPaid,
@@ -220,22 +468,15 @@ export default function Home() {
   }
 
   function deleteParticipant(id: string) {
+    const player = participants.find((current) => current.id === id);
+
     setParticipants((current) => current.filter((player) => player.id !== id));
     if (editingId === id) resetPlayerForm();
-  }
 
-  function markAsPaid(id: string) {
-    setParticipants((current) =>
-      current.map((player) =>
-        player.id === id
-          ? {
-              ...player,
-              status: "paid",
-              amountPaid: player.amountPaid || suggestedAmount,
-            }
-          : player,
-      ),
-    );
+    trackInteraction("delete_payment", {
+      amount: player?.amountPaid ?? 0,
+      players: Math.max(0, participants.length - 1),
+    });
   }
 
   function clearMatch() {
@@ -247,45 +488,136 @@ export default function Home() {
 
     setConfig(emptyConfig);
     setParticipants([]);
+    setPaymentMode(false);
+    setSetupWarning(null);
+    setShareWarning(null);
     resetPlayerForm();
     window.localStorage.removeItem(STORAGE_KEY);
+    trackInteraction("clear_match", {
+      players: participants.length,
+      totalCourt: totals.totalCourt,
+      totalCollected: totals.totalCollected,
+    });
   }
 
   function shareTransferInfo() {
-    const lines = [
-      `FulboPay - ${config.matchName || "Partido"}`,
-      "",
-      `Total cancha: ${formatGs(totals.totalCourt)}`,
-      `Recaudado: ${formatGs(totals.totalCollected)}`,
-      `Falta: ${formatGs(totals.pendingBalance)}`,
-    ];
+    const missingFields = [];
 
-    if (participants.length > 0 && totals.totalCourt > 0) {
-      lines.push(`Monto sugerido por jugador: ${formatGs(suggestedAmount)}`);
+    if (totals.totalCourt <= 0) missingFields.push("total de la cancha");
+    if (!config.collectorName.trim()) {
+      missingFields.push("encargado de transferencias");
+    }
+    if (!config.accountNumber.trim() && !config.accountPhone.trim()) {
+      missingFields.push("alias/cuenta o celular");
     }
 
-    lines.push(
+    if (missingFields.length > 0) {
+      setShareWarning(
+        `Antes de compartir por WhatsApp, completá: ${missingFields.join(", ")}.`,
+      );
+      return;
+    }
+
+    setShareWarning(null);
+    trackInteraction("share_transfer_info", {
+      players: participants.length,
+      paidPlayers: totals.paidCount,
+      pendingPlayers: totals.pendingCount,
+      totalCourt: totals.totalCourt,
+      totalCollected: totals.totalCollected,
+      pendingBalance: totals.pendingBalance,
+      surplus: totals.surplus,
+      hasTransferData: Boolean(
+        config.collectorName.trim() &&
+          (config.accountNumber.trim() || config.accountPhone.trim()),
+      ),
+    });
+
+    const lines = [
+      `${whatsappEmoji.ball} FulboPay — ${(config.matchName || "Partido").toUpperCase()}`,
       "",
-      "Datos para transferir:",
-      `Titular: ${config.collectorName || "sin dato"}`,
-      `Banco/Billetera: ${config.bankName || "sin dato"}`,
-      `Cuenta/Alias: ${config.accountNumber || "sin dato"}`,
-      `Celular: ${config.accountPhone || "sin dato"}`,
+      `${whatsappEmoji.money} Datos para transferir:`,
       "",
-      "Organizá el próximo partido con FulboPay: pagá la cancha sin vueltas.",
-    );
+      `${whatsappEmoji.person} Titular: ${config.collectorName || "sin dato"}`,
+      `${whatsappEmoji.bank} Banco: ${config.bankName || "sin dato"}`,
+      `${whatsappEmoji.key} Cuenta/Alias: ${config.accountNumber || "sin dato"}`,
+      `${whatsappEmoji.phone} Celular: ${config.accountPhone || "sin dato"}`,
+      "",
+      `Cuando transfieran envíen el comprobante ${whatsappEmoji.raisedHands}`,
+      "",
+      `${whatsappEmoji.beers} Menos vueltas. Más tercer tiempo. www.fulbopay.com`,
+    ];
 
     const message = encodeURIComponent(lines.join("\n"));
-    window.open(`https://wa.me/?text=${message}`, "_blank", "noopener,noreferrer");
+    window.open(
+      `https://api.whatsapp.com/send?text=${message}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  }
+
+  function finishMatchSetup() {
+    if (missingSetupFields.length > 0) {
+      setSetupWarning(
+        `Para pasar a registrar pagos, completá: ${missingSetupFields.join(", ")}.`,
+      );
+      return;
+    }
+
+    setSetupWarning(null);
+    setShareWarning(null);
+    setPaymentMode(true);
+    trackInteraction("match_setup_completed", {
+      totalCourt: totals.totalCourt,
+      players: participants.length,
+      hasTransferData: true,
+    });
+    shareTransferInfo();
+    window.setTimeout(() => {
+      document
+        .getElementById("registrar-pago")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 0);
+  }
+
+  async function installFulboPay() {
+    trackInteraction("pwa_install_click", {
+      hasPrompt: installPrompt !== null,
+      platform: getPwaPlatform(),
+    });
+
+    if (!installPrompt) {
+      setShareWarning(
+        showIosInstallHint
+          ? "En iPhone: tocá Compartir y luego Agregar a pantalla de inicio."
+          : "Usá el menú del navegador para instalar FulboPay en este dispositivo.",
+      );
+      return;
+    }
+
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+
+    if (choice.outcome === "accepted") {
+      trackInteraction("pwa_install_prompt_accepted", {
+        platform: getPwaPlatform(),
+      });
+      setInstallPrompt(null);
+      setIsStandaloneApp(true);
+    } else {
+      trackInteraction("pwa_install_prompt_dismissed", {
+        platform: getPwaPlatform(),
+      });
+    }
   }
 
   return (
-    <main className="min-h-screen bg-white text-slate-950">
+    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(190,242,100,0.18),transparent_34%),linear-gradient(180deg,#ffffff_0%,#f8fafc_45%,#ffffff_100%)] text-slate-950">
       <div className="mx-auto flex min-h-screen w-full max-w-[430px] flex-col px-4 pb-28 pt-4">
-        <header className="mb-5 flex items-center justify-between gap-3">
-          <div>
+        <header className="mb-5 flex items-start justify-between gap-2">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-[34px] font-black leading-none tracking-tight text-emerald-950">
+              <h1 className="text-[30px] font-black leading-none tracking-tight text-emerald-950 min-[360px]:text-[34px]">
                 Fulbo<span className="text-[#6fca05]">Pay</span>
               </h1>
               <LogoFootball />
@@ -295,40 +627,64 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="flex gap-3">
+          <div className="flex shrink-0 gap-2 min-[360px]:gap-3">
             <TopIcon
-              label="Compartir datos por WhatsApp"
-              onClick={shareTransferInfo}
+              label="Compartir FulboPay"
+              href={fulboPayShareUrl}
+              onClick={() =>
+                trackInteraction("share_fulbopay", {
+                  platform: getPwaPlatform(),
+                })
+              }
             >
               <Share2 size={22} aria-hidden="true" />
             </TopIcon>
             <TopIcon
-              label="Acciones del partido"
-              onClick={() => setShowActionsMenu((current) => !current)}
+              label="Enviar sugerencia"
+              href={suggestionUrl}
+              onClick={() =>
+                trackInteraction("suggestion_click", {
+                  platform: getPwaPlatform(),
+                })
+              }
             >
-              <Menu size={24} aria-hidden="true" />
+              <MessageCircle size={23} aria-hidden="true" />
             </TopIcon>
           </div>
         </header>
 
-        {showActionsMenu ? (
-          <section className="mb-5 grid gap-2 rounded-[18px] border border-slate-200 bg-white p-3 shadow-[0_10px_28px_rgba(15,23,42,0.12)]">
+        {shouldShowInstallCta ? (
+          <section className="mb-5 rounded-[18px] border border-lime-200 bg-white/95 p-3 shadow-[0_10px_26px_rgba(15,23,42,0.08)]">
             <button
               type="button"
-              onClick={() => {
-                clearMatch();
-                setShowActionsMenu(false);
-              }}
-              className="h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm font-black text-slate-700"
+              onClick={installFulboPay}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-900 to-[#58c500] px-4 py-3 text-sm font-black text-white shadow-[0_10px_22px_rgba(22,101,52,0.20)] transition active:scale-[0.98]"
             >
-              Limpiar partido
+              <Download size={18} aria-hidden="true" />
+              Instalar FulboPay
             </button>
+            {!installPrompt ? (
+              <p className="mt-2 text-center text-xs font-bold leading-snug text-slate-500">
+                {showIosInstallHint
+                  ? "En iPhone: Compartir y luego Agregar a pantalla de inicio."
+                  : "Si no aparece el instalador, usá el menú del navegador."}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
+
+        {shareWarning ? (
+          <section
+            className="mb-5 rounded-[18px] border border-orange-200 bg-orange-50 px-4 py-3 text-sm font-bold leading-snug text-orange-700 shadow-[0_8px_20px_rgba(251,146,60,0.12)]"
+            role="alert"
+          >
+            {shareWarning}
           </section>
         ) : null}
 
         <section id="resumen" className="mb-6">
-          <div className="rounded-[18px] border border-slate-200 bg-white p-3 shadow-[0_10px_30px_rgba(15,23,42,0.10)]">
-            <div className="grid grid-cols-3 divide-x divide-slate-200">
+          <div className="rounded-[18px] border border-lime-200/80 bg-white/95 p-3 shadow-[0_14px_34px_rgba(15,23,42,0.10)] backdrop-blur">
+            <div className="grid grid-cols-3 gap-2">
               <SummaryColumn
                 label="Total cancha"
                 value={formatGs(totals.totalCourt)}
@@ -352,62 +708,46 @@ export default function Home() {
               />
             </div>
 
-            <div className="mt-4">
+            <div className="mt-4 rounded-2xl bg-slate-100 px-3 py-3">
               <div className="h-2.5 overflow-hidden rounded-full bg-slate-200">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-[#49a900] to-[#7bd307] transition-all duration-500 ease-out"
                   style={{ width: `${totals.progress}%` }}
                 />
               </div>
-              <p className="mt-2 text-center text-sm font-black text-[#57b400]">
+              <p className="mt-2 text-center text-sm font-black leading-none text-[#57b400]">
                 {Math.round(totals.progress)}% recaudado
               </p>
             </div>
 
-            <div className="mx-auto -mb-8 mt-2 grid h-8 w-16 place-items-center rounded-full border border-slate-200 bg-white shadow-sm">
-              <ChevronUp size={18} className="text-emerald-800" />
-            </div>
           </div>
-
-          {totals.isOverCollected ? (
-            <div className="mt-6 rounded-[18px] border border-lime-300 bg-gradient-to-r from-lime-100 to-emerald-50 p-4 text-center shadow-[0_10px_24px_rgba(98,190,0,0.18)]">
-              <p className="text-[11px] font-black uppercase tracking-[0.16em] text-emerald-700">
-                Sobró plata
-              </p>
-              <p className="mt-1 text-xl font-black leading-tight text-emerald-950">
-                {formatGs(totals.surplus)} disponible para el 3er tiempo 🍺
-              </p>
-              <p className="mt-1 text-sm font-bold text-emerald-700">
-                Ya pueden arrancar la celebración.
-              </p>
-            </div>
-          ) : null}
         </section>
 
         <section className="flex flex-col gap-5">
+          <div className={isMatchReady ? "order-3" : "order-1"}>
           <Panel
             id="ajustes"
-            title="Configuración del partido"
+            title="Datos del partido"
             icon={Settings}
           >
             <InputField
               label="Nombre del partido"
               value={config.matchName}
-              placeholder="Los Pibes vs. San Lorenzo"
+              placeholder="Fútbol de los viernes"
               icon={PieChart}
               onChange={(value) => updateConfig("matchName", value)}
             />
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
               <InputField
                 label="Costo por hora"
-                type="number"
-                min={0}
-                value={config.hourlyCost || ""}
+                type="text"
+                inputMode="numeric"
+                value={formatGsInput(config.hourlyCost)}
                 placeholder="100000"
                 prefix="Gs."
                 onChange={(value) =>
-                  updateConfig("hourlyCost", normalizeNumber(value))
+                  updateConfig("hourlyCost", normalizeGsInput(value))
                 }
               />
               <InputField
@@ -439,69 +779,87 @@ export default function Home() {
               onChange={(value) => updateConfig("collectorName", value)}
             />
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
               <InputField
                 label="Alias / Cuenta"
                 value={config.accountNumber}
-                placeholder="CARLOS.BENITEZ"
+                placeholder="CI, RUC, Celular"
                 icon={Building2}
                 onChange={(value) => updateConfig("accountNumber", value)}
               />
               <InputField
                 label="Celular"
                 value={config.accountPhone}
-                placeholder="(0981) 123 456"
+                placeholder="0981123456"
                 icon={CreditCard}
-                onChange={(value) => updateConfig("accountPhone", value)}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                onChange={(value) =>
+                  updateConfig("accountPhone", value.replace(/\D/g, ""))
+                }
               />
             </div>
 
-            <InputField
-              label="Banco o billetera"
+            <BankSelect
               value={config.bankName}
-              placeholder="Banco, Ueno, Tigo Money..."
-              icon={WalletCards}
               onChange={(value) => updateConfig("bankName", value)}
             />
-          </Panel>
 
-          <Panel title={editingId ? "Editar participante" : "Agregar participante"} icon={UserRound}>
-            <form onSubmit={submitParticipant} className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <InputField
-                  label="Nombre"
-                  value={playerForm.firstName}
-                  placeholder="Nombre"
-                  onChange={(value) =>
-                    setPlayerForm((current) => ({
-                      ...current,
-                      firstName: value,
-                    }))
-                  }
-                  required
-                />
-                <InputField
-                  label="Apellido"
-                  value={playerForm.lastName}
-                  placeholder="Apellido"
-                  onChange={(value) =>
-                    setPlayerForm((current) => ({
-                      ...current,
-                      lastName: value,
-                    }))
-                  }
-                  required
-                />
+            {isCustomBank ? (
+              <InputField
+                label="Nombre del banco o billetera"
+                value={config.bankName === "Otro" ? "" : config.bankName}
+                placeholder="Escribí el nombre"
+                icon={WalletCards}
+                onChange={(value) => updateConfig("bankName", value)}
+              />
+            ) : null}
+
+            {setupWarning ? (
+              <div
+                className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-bold leading-snug text-orange-700"
+                role="alert"
+              >
+                {setupWarning}
               </div>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={finishMatchSetup}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-900 to-[#58c500] text-sm font-black text-white shadow-[0_12px_24px_rgba(22,101,52,0.22)] transition active:scale-[0.98]"
+            >
+              <Send size={18} aria-hidden="true" />
+              {isMatchReady ? "Compartir datos otra vez" : "Compartir por WhatsApp"}
+            </button>
+          </Panel>
+          </div>
+
+          <div id="registrar-pago" className={isMatchReady ? "order-1" : "order-2"}>
+          <Panel title={editingId ? "Editar pago" : "Registrar pago"} icon={UserRound}>
+            <form onSubmit={submitParticipant} className="space-y-3">
+              <InputField
+                label="Nombre y apellido"
+                value={playerForm.firstName}
+                placeholder="Ej. Juan Ramírez"
+                onChange={(value) =>
+                  setPlayerForm((current) => ({
+                    ...current,
+                    firstName: value,
+                    lastName: "",
+                  }))
+                }
+                required
+              />
 
               <InputField
                 label="Monto (Gs.)"
-                type="number"
-                min={0}
-                value={playerForm.amountPaid || ""}
+                type="text"
+                inputMode="numeric"
+                value={formatGsInput(playerForm.amountPaid)}
                 placeholder={suggestedAmount ? String(suggestedAmount) : "0"}
                 onChange={(value) => {
-                  const amountPaid = normalizeNumber(value);
+                  const amountPaid = normalizeGsInput(value);
                   setPlayerForm((current) => ({
                     ...current,
                     amountPaid,
@@ -524,20 +882,12 @@ export default function Home() {
                 }
               />
 
-              {totals.pendingBalance > 0 ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPlayerForm((current) => ({
-                      ...current,
-                      amountPaid: totals.pendingBalance,
-                      status: "paid",
-                    }))
-                  }
-                  className="h-11 w-full rounded-xl border border-lime-300 bg-lime-50 text-sm font-black text-emerald-800 transition active:scale-[0.98]"
-                >
-                  Usar saldo pendiente: {formatGs(totals.pendingBalance)}
-                </button>
+              {totals.totalCourt > 0 ? (
+                <PaymentStatusNotice
+                  isOverCollected={totals.isOverCollected}
+                  pendingBalance={totals.pendingBalance}
+                  surplus={totals.surplus}
+                />
               ) : null}
 
               <button
@@ -545,7 +895,7 @@ export default function Home() {
                 className="flex h-13 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#b6f000] to-[#cbff00] text-sm font-black text-emerald-950 shadow-[0_12px_24px_rgba(98,190,0,0.24)] transition active:scale-[0.98]"
               >
                 <Plus size={18} aria-hidden="true" />
-                {editingId ? "Guardar cambios" : "Agregar participante"}
+                {editingId ? "Guardar cambios" : "Registrar pago"}
               </button>
 
               {editingId ? (
@@ -559,8 +909,9 @@ export default function Home() {
               ) : null}
             </form>
           </Panel>
+          </div>
 
-          <section id="participantes">
+          <section id="participantes" className={isMatchReady ? "order-2" : "order-3"}>
             <div className="mb-3 flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-black uppercase text-emerald-800">
@@ -592,12 +943,27 @@ export default function Home() {
                   player={player}
                   onEdit={() => editParticipant(player)}
                   onDelete={() => deleteParticipant(player.id)}
-                  onMarkPaid={() => markAsPaid(player.id)}
                 />
               ))}
             </div>
           </section>
         </section>
+
+        <footer className="mt-8 border-t border-slate-200 pt-5 text-center text-xs font-semibold leading-relaxed text-slate-500">
+          <p>FulboPay todos los derechos reservados.</p>
+          <p>
+            Desarrollado por{" "}
+            <a
+              href="https://www.factaconsultoria.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-black text-emerald-800 underline-offset-4 hover:underline"
+            >
+              Facta Consultoría
+            </a>
+            .
+          </p>
+        </footer>
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[430px] border-t border-slate-200 bg-white/95 px-8 pb-5 pt-2 shadow-[0_-12px_30px_rgba(15,23,42,0.10)] backdrop-blur">
@@ -613,36 +979,40 @@ export default function Home() {
 
 function TopIcon({
   label,
+  href,
   onClick,
   children,
 }: {
   label: string;
+  href: string;
   onClick?: () => void;
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <a
       aria-label={label}
       title={label}
+      href={href}
       onClick={onClick}
-      className="grid size-12 place-items-center rounded-xl border border-slate-200 bg-white text-slate-900 shadow-[0_6px_16px_rgba(15,23,42,0.12)] transition active:scale-[0.96]"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="grid size-10 place-items-center rounded-xl border border-emerald-100 bg-white text-emerald-950 shadow-[0_8px_20px_rgba(15,23,42,0.12)] transition hover:border-lime-300 hover:bg-lime-50 active:scale-[0.96] min-[360px]:size-12"
     >
       {children}
-    </button>
+    </a>
   );
 }
 
 function LogoFootball() {
   return (
-    <span className="grid size-8 place-items-center">
+    <span className="grid size-7 shrink-0 place-items-center min-[360px]:size-8">
       <Image
         src="/fulbopay-football.png"
         alt=""
         width={32}
         height={32}
         aria-hidden="true"
-        className="size-8 object-contain"
+        className="size-7 object-contain min-[360px]:size-8"
         priority
       />
     </span>
@@ -663,13 +1033,22 @@ function SummaryColumn({
   tone: "neutral" | "paid" | "pending";
 }) {
   const tones = {
-    neutral: "bg-lime-100 text-[#51a900]",
-    paid: "bg-emerald-100 text-emerald-700",
-    pending: "bg-orange-100 text-orange-600",
+    neutral: {
+      card: "border-lime-100 bg-lime-50/70",
+      icon: "bg-lime-100 text-[#51a900]",
+    },
+    paid: {
+      card: "border-emerald-100 bg-emerald-50/80",
+      icon: "bg-emerald-100 text-emerald-700",
+    },
+    pending: {
+      card: "border-orange-100 bg-orange-50/80",
+      icon: "bg-orange-100 text-orange-600",
+    },
   };
 
   return (
-    <div className="min-w-0 px-1.5 first:pl-0 last:pr-0">
+    <div className={`min-w-0 rounded-xl border p-2 ${tones[tone].card}`}>
       <p className="truncate text-[9px] font-black uppercase tracking-[0.02em] text-slate-500">
         {label}
       </p>
@@ -685,7 +1064,7 @@ function SummaryColumn({
         {value}
       </p>
       <div className="mt-3 flex items-center gap-1">
-        <span className={`grid size-5 shrink-0 place-items-center rounded-full ${tones[tone]}`}>
+        <span className={`grid size-5 shrink-0 place-items-center rounded-full ${tones[tone].icon}`}>
           <Icon size={12} strokeWidth={2.6} aria-hidden="true" />
         </span>
         <span className="min-w-0 truncate text-[9px] font-semibold text-slate-600">
@@ -710,16 +1089,15 @@ function Panel({
   return (
     <section
       id={id}
-      className="rounded-[18px] border border-slate-200 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.08)]"
+      className="rounded-[18px] border border-slate-200 bg-gradient-to-b from-white to-slate-50/70 p-4 shadow-[0_10px_26px_rgba(15,23,42,0.08)]"
     >
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex items-center">
         <div className="flex items-center gap-3">
           <Icon size={23} className="text-emerald-800" aria-hidden="true" />
           <h2 className="text-base font-black uppercase text-emerald-800">
             {title}
           </h2>
         </div>
-        <ChevronUp size={20} className="text-emerald-800" aria-hidden="true" />
       </div>
       <div className="space-y-3">{children}</div>
     </section>
@@ -767,6 +1145,97 @@ function InputField({
   );
 }
 
+function BankSelect({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const selectedBank = BANK_OPTIONS.find((bank) => bank.name === value);
+  const visibleBank =
+    selectedBank ??
+    (value
+      ? {
+          name: value,
+          shortName: "OT",
+          badgeClass: "bg-slate-700 text-white",
+        }
+      : null);
+
+  return (
+    <div className="relative">
+      <span className="mb-1.5 block text-xs font-bold text-slate-600">
+        Banco o billetera
+      </span>
+      <button
+        type="button"
+        onClick={() => setIsOpen((current) => !current)}
+        className="flex h-12 w-full items-center rounded-lg border border-slate-200 bg-white px-3 text-left text-[15px] font-semibold shadow-[inset_0_1px_0_rgba(15,23,42,0.03)] transition focus:border-emerald-600 focus:outline-none focus:ring-4 focus:ring-emerald-100"
+      >
+        {visibleBank ? (
+          <span
+            className={`mr-2 grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-black ${visibleBank.badgeClass}`}
+          >
+            {visibleBank.shortName}
+          </span>
+        ) : (
+          <WalletCards
+            size={18}
+            className="mr-2 shrink-0 text-slate-800"
+            aria-hidden="true"
+          />
+        )}
+        <span
+          className={`min-w-0 flex-1 truncate ${
+            visibleBank ? "text-slate-950" : "text-slate-400"
+          }`}
+        >
+          {visibleBank?.name ?? "Elegí banco o billetera"}
+        </span>
+        <ChevronDown
+          size={18}
+          className={`ml-2 shrink-0 text-slate-500 transition ${
+            isOpen ? "rotate-180" : ""
+          }`}
+          aria-hidden="true"
+        />
+      </button>
+
+      {isOpen ? (
+        <div className="absolute left-0 right-0 top-full z-30 mt-2 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-[0_18px_36px_rgba(15,23,42,0.18)]">
+          {BANK_OPTIONS.map((bank) => (
+            <button
+              key={bank.name}
+              type="button"
+              onClick={() => {
+                onChange(bank.name);
+                setIsOpen(false);
+              }}
+              className="flex h-11 w-full items-center rounded-lg px-2 text-left text-sm font-bold text-slate-800 transition hover:bg-lime-50 active:scale-[0.99]"
+            >
+              <span
+                className={`mr-2 grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-black ${bank.badgeClass}`}
+              >
+                {bank.shortName}
+              </span>
+              <span className="min-w-0 flex-1 truncate">{bank.name}</span>
+              {value === bank.name ? (
+                <Check
+                  size={16}
+                  className="ml-2 shrink-0 text-emerald-700"
+                  aria-hidden="true"
+                />
+              ) : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function SegmentedControl<T extends string>({
   value,
   options,
@@ -781,6 +1250,10 @@ function SegmentedControl<T extends string>({
       {options.map((option) => {
         const Icon = option.icon;
         const selected = option.value === value;
+        const selectedClass =
+          option.value === "transfer"
+            ? "bg-gradient-to-r from-cyan-500 to-emerald-500 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
+            : "bg-gradient-to-r from-emerald-950 to-emerald-800 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]";
 
         return (
           <button
@@ -788,9 +1261,7 @@ function SegmentedControl<T extends string>({
             type="button"
             onClick={() => onChange(option.value)}
             className={`flex h-11 items-center justify-center gap-2 text-sm font-black transition active:scale-[0.98] ${
-              selected
-                ? "bg-emerald-800 text-white"
-                : "bg-white text-slate-800"
+              selected ? selectedClass : "bg-white text-slate-800"
             }`}
           >
             <Icon size={16} aria-hidden="true" />
@@ -802,31 +1273,63 @@ function SegmentedControl<T extends string>({
   );
 }
 
+function PaymentStatusNotice({
+  isOverCollected,
+  pendingBalance,
+  surplus,
+}: {
+  isOverCollected: boolean;
+  pendingBalance: number;
+  surplus: number;
+}) {
+  if (isOverCollected) {
+    return (
+      <div className="rounded-xl border border-lime-300 bg-gradient-to-r from-lime-50 to-emerald-50 px-3 py-3 text-center text-sm font-black text-emerald-800 shadow-[0_8px_18px_rgba(132,204,22,0.14)]">
+        🍻 Sobraron {formatGs(surplus)} para el 3er tiempo
+      </div>
+    );
+  }
+
+  if (pendingBalance <= 0) {
+    return (
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-center text-sm font-black text-emerald-800 shadow-[0_8px_18px_rgba(16,185,129,0.12)]">
+        ✅ Cancha cubierta
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-3 text-center text-sm font-black text-orange-700 shadow-[0_8px_18px_rgba(251,146,60,0.12)]">
+      ⚠️ Falta {formatGs(pendingBalance)} para completar la cancha
+    </div>
+  );
+}
+
 function ParticipantCard({
   player,
   onEdit,
   onDelete,
-  onMarkPaid,
 }: {
   player: Participant;
   onEdit: () => void;
   onDelete: () => void;
-  onMarkPaid: () => void;
 }) {
   const isPaid = player.status === "paid";
 
   return (
     <article
-      className={`rounded-[14px] border bg-white p-3 shadow-sm ${
-        isPaid ? "border-[#69b62a]" : "border-orange-200"
+      className={`rounded-[14px] border p-3 shadow-[0_8px_20px_rgba(15,23,42,0.07)] transition duration-200 active:scale-[0.995] ${
+        isPaid
+          ? "border-lime-300 bg-gradient-to-br from-white to-lime-50"
+          : "border-orange-200 bg-gradient-to-br from-white to-orange-50"
       }`}
     >
       <div className="grid grid-cols-[58px_1fr_auto] items-center gap-3">
         <div
           className={`relative grid size-14 place-items-center rounded-full text-lg font-black text-white ${
             isPaid
-              ? "bg-gradient-to-br from-emerald-950 to-emerald-700"
-              : "bg-gradient-to-br from-orange-400 to-orange-600"
+              ? "bg-gradient-to-br from-emerald-950 via-emerald-800 to-[#54b600] shadow-[0_10px_22px_rgba(22,101,52,0.22)]"
+              : "bg-gradient-to-br from-orange-400 via-orange-500 to-red-600 shadow-[0_10px_22px_rgba(234,88,12,0.22)]"
           }`}
         >
           {initials(player)}
@@ -839,13 +1342,13 @@ function ParticipantCard({
 
         <div className="min-w-0">
           <p className="truncate text-base font-black text-slate-950">
-            {player.firstName} {player.lastName}
+            {fullName(player)}
           </p>
           <span
             className={`mt-1 inline-flex rounded-md px-2 py-1 text-xs font-black ${
               isPaid
-                ? "bg-lime-100 text-emerald-800"
-                : "bg-orange-100 text-orange-600"
+              ? "bg-lime-100 text-emerald-800 ring-1 ring-lime-200"
+                : "bg-orange-100 text-orange-600 ring-1 ring-orange-200"
             }`}
           >
             {isPaid ? "Pagado" : "Pendiente"}
@@ -866,19 +1369,7 @@ function ParticipantCard({
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-[1fr_46px_46px] gap-2">
-        <button
-          type="button"
-          onClick={onMarkPaid}
-          disabled={isPaid}
-          className={`h-10 rounded-lg border text-sm font-black transition active:scale-[0.98] ${
-            isPaid
-              ? "border-transparent bg-slate-100 text-slate-400"
-              : "border-orange-400 bg-white text-orange-600"
-          }`}
-        >
-          Marcar pagado
-        </button>
+      <div className="mt-3 flex justify-end gap-2">
         <IconButton label="Editar" onClick={onEdit}>
           <Edit3 size={17} aria-hidden="true" />
         </IconButton>
@@ -905,7 +1396,7 @@ function IconButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="grid size-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-950 shadow-sm transition active:scale-[0.95]"
+      className="grid size-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-950 shadow-sm transition hover:border-emerald-200 hover:bg-emerald-50 active:scale-[0.95]"
     >
       {children}
     </button>
