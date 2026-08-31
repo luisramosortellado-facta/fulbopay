@@ -612,13 +612,13 @@ export default function Home() {
   }
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(190,242,100,0.18),transparent_34%),linear-gradient(180deg,#ffffff_0%,#f8fafc_45%,#ffffff_100%)] text-slate-950">
+    <main className="min-h-screen bg-[linear-gradient(180deg,#f7f8f3_0%,#ffffff_44%,#f7f8f3_100%)] text-slate-950">
       <div className="mx-auto flex min-h-screen w-full max-w-[430px] flex-col px-4 pb-28 pt-4">
         <header className="mb-5 flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-[30px] font-black leading-none tracking-tight text-emerald-950 min-[360px]:text-[34px]">
-                Fulbo<span className="text-[#6fca05]">Pay</span>
+                Fulbo<span className="text-[#5c9f12]">Pay</span>
               </h1>
               <LogoFootball />
             </div>
@@ -653,26 +653,6 @@ export default function Home() {
           </div>
         </header>
 
-        {shouldShowInstallCta ? (
-          <section className="mb-5 rounded-[18px] border border-lime-200 bg-white/95 p-3 shadow-[0_10px_26px_rgba(15,23,42,0.08)]">
-            <button
-              type="button"
-              onClick={installFulboPay}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-900 to-[#58c500] px-4 py-3 text-sm font-black text-white shadow-[0_10px_22px_rgba(22,101,52,0.20)] transition active:scale-[0.98]"
-            >
-              <Download size={18} aria-hidden="true" />
-              Instalar FulboPay
-            </button>
-            {!installPrompt ? (
-              <p className="mt-2 text-center text-xs font-bold leading-snug text-slate-500">
-                {showIosInstallHint
-                  ? "En iPhone: Compartir y luego Agregar a pantalla de inicio."
-                  : "Si no aparece el instalador, usá el menú del navegador."}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-
         {shareWarning ? (
           <section
             className="mb-5 rounded-[18px] border border-orange-200 bg-orange-50 px-4 py-3 text-sm font-bold leading-snug text-orange-700 shadow-[0_8px_20px_rgba(251,146,60,0.12)]"
@@ -683,7 +663,7 @@ export default function Home() {
         ) : null}
 
         <section id="resumen" className="mb-6">
-          <div className="rounded-[18px] border border-lime-200/80 bg-white/95 p-3 shadow-[0_14px_34px_rgba(15,23,42,0.10)] backdrop-blur">
+          <div className="rounded-[20px] border border-slate-200/80 bg-white/95 p-3 shadow-[0_8px_26px_rgba(15,23,42,0.055)] backdrop-blur">
             <div className="grid grid-cols-3 gap-2">
               <SummaryColumn
                 label="Total cancha"
@@ -708,14 +688,14 @@ export default function Home() {
               />
             </div>
 
-            <div className="mt-4 rounded-2xl bg-slate-100 px-3 py-3">
+            <div className="mt-4 rounded-2xl border border-slate-100 bg-slate-50 px-3 py-3">
               <div className="h-2.5 overflow-hidden rounded-full bg-slate-200">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#49a900] to-[#7bd307] transition-all duration-500 ease-out"
+                  className="h-full rounded-full bg-[#5c9f12] transition-all duration-500 ease-out"
                   style={{ width: `${totals.progress}%` }}
                 />
               </div>
-              <p className="mt-2 text-center text-sm font-black leading-none text-[#57b400]">
+              <p className="mt-2 text-center text-sm font-black leading-none text-[#5c9f12]">
                 {Math.round(totals.progress)}% recaudado
               </p>
             </div>
@@ -827,7 +807,7 @@ export default function Home() {
             <button
               type="button"
               onClick={finishMatchSetup}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-900 to-[#58c500] text-sm font-black text-white shadow-[0_12px_24px_rgba(22,101,52,0.22)] transition active:scale-[0.98]"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0b2f24] text-sm font-black text-white transition active:scale-[0.98]"
             >
               <Send size={18} aria-hidden="true" />
               {isMatchReady ? "Compartir datos otra vez" : "Compartir por WhatsApp"}
@@ -892,7 +872,7 @@ export default function Home() {
 
               <button
                 type="submit"
-                className="flex h-13 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#b6f000] to-[#cbff00] text-sm font-black text-emerald-950 shadow-[0_12px_24px_rgba(98,190,0,0.24)] transition active:scale-[0.98]"
+                className="flex h-13 w-full items-center justify-center gap-2 rounded-xl bg-[#0b2f24] text-sm font-black text-white transition active:scale-[0.98]"
               >
                 <Plus size={18} aria-hidden="true" />
                 {editingId ? "Guardar cambios" : "Registrar pago"}
@@ -948,6 +928,26 @@ export default function Home() {
             </div>
           </section>
         </section>
+
+        {shouldShowInstallCta ? (
+          <section className="mt-5 rounded-[18px] border border-slate-200 bg-white/95 p-3 shadow-[0_8px_24px_rgba(15,23,42,0.05)]">
+            <button
+              type="button"
+              onClick={installFulboPay}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0b2f24] px-4 py-3 text-sm font-black text-white transition active:scale-[0.98]"
+            >
+              <Download size={18} aria-hidden="true" />
+              Instalar FulboPay
+            </button>
+            {!installPrompt ? (
+              <p className="mt-2 text-center text-xs font-bold leading-snug text-slate-500">
+                {showIosInstallHint
+                  ? "En iPhone: Compartir y luego Agregar a pantalla de inicio."
+                  : "Si no aparece el instalador, usá el menú del navegador."}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
 
         <footer className="mt-8 border-t border-slate-200 pt-5 text-center text-xs font-semibold leading-relaxed text-slate-500">
           <p>FulboPay todos los derechos reservados.</p>
@@ -1089,7 +1089,7 @@ function Panel({
   return (
     <section
       id={id}
-      className="rounded-[18px] border border-slate-200 bg-gradient-to-b from-white to-slate-50/70 p-4 shadow-[0_10px_26px_rgba(15,23,42,0.08)]"
+      className="rounded-[20px] border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.045)]"
     >
       <div className="mb-4 flex items-center">
         <div className="flex items-center gap-3">
@@ -1252,8 +1252,8 @@ function SegmentedControl<T extends string>({
         const selected = option.value === value;
         const selectedClass =
           option.value === "transfer"
-            ? "bg-gradient-to-r from-cyan-500 to-emerald-500 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
-            : "bg-gradient-to-r from-emerald-950 to-emerald-800 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]";
+            ? "bg-[#0b2f24] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+            : "bg-emerald-900 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]";
 
         return (
           <button
@@ -1284,7 +1284,7 @@ function PaymentStatusNotice({
 }) {
   if (isOverCollected) {
     return (
-      <div className="rounded-xl border border-lime-300 bg-gradient-to-r from-lime-50 to-emerald-50 px-3 py-3 text-center text-sm font-black text-emerald-800 shadow-[0_8px_18px_rgba(132,204,22,0.14)]">
+      <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-3 text-center text-sm font-black text-emerald-800 shadow-[0_8px_18px_rgba(15,23,42,0.04)]">
         🍻 Sobraron {formatGs(surplus)} para el 3er tiempo
       </div>
     );
@@ -1292,7 +1292,7 @@ function PaymentStatusNotice({
 
   if (pendingBalance <= 0) {
     return (
-      <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-center text-sm font-black text-emerald-800 shadow-[0_8px_18px_rgba(16,185,129,0.12)]">
+      <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-3 text-center text-sm font-black text-emerald-800 shadow-[0_8px_18px_rgba(15,23,42,0.04)]">
         ✅ Cancha cubierta
       </div>
     );
@@ -1318,18 +1318,18 @@ function ParticipantCard({
 
   return (
     <article
-      className={`rounded-[14px] border p-3 shadow-[0_8px_20px_rgba(15,23,42,0.07)] transition duration-200 active:scale-[0.995] ${
+      className={`rounded-[14px] border p-3 shadow-[0_6px_18px_rgba(15,23,42,0.045)] transition duration-200 active:scale-[0.995] ${
         isPaid
-          ? "border-lime-300 bg-gradient-to-br from-white to-lime-50"
-          : "border-orange-200 bg-gradient-to-br from-white to-orange-50"
+          ? "border-emerald-100 bg-white"
+          : "border-orange-100 bg-white"
       }`}
     >
       <div className="grid grid-cols-[58px_1fr_auto] items-center gap-3">
         <div
           className={`relative grid size-14 place-items-center rounded-full text-lg font-black text-white ${
             isPaid
-              ? "bg-gradient-to-br from-emerald-950 via-emerald-800 to-[#54b600] shadow-[0_10px_22px_rgba(22,101,52,0.22)]"
-              : "bg-gradient-to-br from-orange-400 via-orange-500 to-red-600 shadow-[0_10px_22px_rgba(234,88,12,0.22)]"
+              ? "bg-[#0b2f24] shadow-[0_8px_18px_rgba(11,47,36,0.16)]"
+              : "bg-orange-500 shadow-[0_8px_18px_rgba(234,88,12,0.14)]"
           }`}
         >
           {initials(player)}
